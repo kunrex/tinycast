@@ -43,11 +43,13 @@ final class HotKeyCenter {
     }
     static weak var current: HotKeyCenter?
     var entries: [String: Entry] = [:]
+    private(set) var registrationCount = 0
     var isPaused = false
     init() { Self.current = self }
     func register(
         id: String, shortcut: KeyShortcut, onKeyDown: @escaping (UInt64) -> Void, onKeyUp: (() -> Void)? = nil
     ) {
+        registrationCount += 1
         entries[id] = Entry(shortcut: shortcut, onKeyDown: onKeyDown, onKeyUp: onKeyUp)
     }
     func unregister(id: String) { entries[id] = nil }

@@ -43,6 +43,7 @@ enum SettingsBackupDecodingTests {
         precondition(backup.settings?.clipboardRetentionDays == 90)
         precondition(backup.settings?.navigationEnabled == true)
         precondition(backup.settings?.navigationMimicsMacOS == nil)
+        precondition(backup.settings?.fileSearchIncludesHiddenFiles == nil)
         precondition(backup.settings?.spotlightTintEnabled == nil)
         precondition(backup.settings?.spotlightTintColor == nil)
         precondition(backup.settings?.menuSearchDisabledApps == ["com.example.private"])
@@ -59,6 +60,7 @@ enum SettingsBackupDecodingTests {
         let encoded = try JSONSerialization.jsonObject(with: backup.encoded()) as! [String: Any]
         let encodedSettings = encoded["settings"] as! [String: Any]
         let encodedHotkeys = encoded["hotkeys"] as! [String: Any]
+        precondition(encodedSettings["fileSearchIncludesHiddenFiles"] == nil)
         for key in ["customWindowSizes", "windowLayouts", "windowRooms"] {
             precondition(encoded[key] == nil)
             precondition(encodedHotkeys[key] == nil)
@@ -81,7 +83,17 @@ enum SettingsBackupDecodingTests {
         let decodedAgain = try SettingsBackup(json: backup.encoded())
         precondition(decodedAgain.hotkeys?.commands?["command:switch-windows"] == binding)
         precondition(decodedAgain.settings?.clipboardRetentionDays == 90)
+        precondition(decodedAgain.settings?.fileSearchIncludesHiddenFiles == nil)
         for enabled in [true, false] {
+            let hiddenFiles = try SettingsBackup(json: JSONSerialization.data(
+                withJSONObject: ["settings": ["fileSearchIncludesHiddenFiles": enabled]]))
+            precondition(hiddenFiles.settings?.fileSearchIncludesHiddenFiles == enabled)
+            let hiddenFilesEncoded = try JSONSerialization.jsonObject(
+                with: hiddenFiles.encoded()) as! [String: Any]
+            let hiddenFilesSettings = hiddenFilesEncoded["settings"] as! [String: Any]
+            precondition(hiddenFilesSettings["fileSearchIncludesHiddenFiles"] as? Bool == enabled)
+            let hiddenFilesRestored = try SettingsBackup(json: hiddenFiles.encoded())
+            precondition(hiddenFilesRestored.settings?.fileSearchIncludesHiddenFiles == enabled)
             var updated = backup
             updated.settings?.spotlightTintEnabled = enabled
             updated.settings?.spotlightTintColor = "#12345680"

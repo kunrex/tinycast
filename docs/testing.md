@@ -109,6 +109,7 @@ If a change touches anything in the right column, the harness on the left is man
 | --- | --- |
 | `FuzzTests` | `Launcher/Model/LauncherMatch.swift`, `LauncherOrder.swift`, `LauncherSuggestions.swift`, `EntryNaming.swift`, `ScriptRomanization.swift`, `SearchRelevance.swift`, `LauncherRankingStore.swift` — **a new ranking complaint is a new case in its `denseIndex`** |
 | `FileSearchTests` | `FileSearch/Model/`: folding, masks, scoring, ignore rules, priors, scopes |
+| `QuickLookPolicyTests` | `Platform/QuickLookPolicy.swift`: the types the system previews, the ones it draws as an icon, and a folder named like a file |
 | `FileIndexTests` | `FileIndexCrawler`, `FileIndexSnapshot`, `FileIndex`: a real fixture crawled, written, mapped, searched and live-updated |
 | `FileSearchSessionTests` | serialized query execution, coalescing, cancellation and refresh |
 | `MenuSearchTests` | `MenuSearch/Model/` decisions, `MenuSearch/Service/` session filtering, the shared `FuzzyMatch` scorer |
@@ -125,7 +126,7 @@ If a change touches anything in the right column, the harness on the left is man
 | `ClipboardSearchTests` | Ordinary and OCR result ordering, opt-in lifecycle, cancellation, pins and type filters |
 | `ClipboardTextTests` | Apple Vision/PDF extraction, scheduling, retry backoff and recovery |
 | `PasteSequenceTests` | `Clipboard/Model/PasteSequence.swift` — the walk's order, its end, and what starts it over |
-| `ClipboardTests` | `Clipboard/Model/ClipboardStore.swift`, `ClipboardFilter.swift`, `ClipboardFileKind.swift`, the colour trio |
+| `ClipboardTests` | `Clipboard/Model/ClipboardStore.swift`, `ClipboardFilter.swift`, `ClipboardFileKind.swift`, the colour trio, and Quick Look eligibility for captured images and referenced files |
 | `ClipboardCoordinatorTests` | Edit Entry selection across query/type changes and pins, failed writes, deletion during editing and cancellation; isolated database and recorded clipboard effects |
 | `ClipboardThumbnailTests` | `Platform/Images/ImageThumbnail.swift` copies against the real store — a remove or clear mid-copy leaves none, same-named JPEG/PNG copies stay apart, a timeout or cancel frees the queue, and a failed or unreadable copy falls back to the original; a stand-in script plays the helper |
 | `PasteboardTests` | `Clipboard/Service/ClipboardManager.swift` capture and `Paster.write` — what a Finder copy reads as, and what a file or image entry writes back |
@@ -487,6 +488,9 @@ prefs, caches, TCC grants and login item, so this cannot disturb an installed co
 - Copying something else while "Reading text…" shows leaves that copy on the pasteboard, and the
   pill says **Clipboard changed, text not copied**
 - A tall phone screenshot and a full-width Retina screenshot copy each line once, whole, in order
+- ⌘Y and ⌘K → Quick Look open a captured image, titled **Image**, and a copied PDF; a text entry, a ZIP and a
+  folder have no row and ⌘Y does nothing; Escape and ⌘Y close it onto the same row, and holding ⌘Y keeps it open
+- With Quick Look open, deleting the entry from its right-click menu closes the panel
 - A copy from an excluded app (Settings ▸ Clipboard ▸ Excluded Applications) is **not** recorded
 - Password-manager copies are still not recorded
 - Off (Settings ▸ Clipboard ▸ Enable Clipboard History): nothing new is recorded, the launcher rows
@@ -594,6 +598,12 @@ prefs, caches, TCC grants and login item, so this cannot disturb an installed co
 - Creating, renaming and deleting a file in `~/Desktop` shows in results within a second
 - **Rebuild Index** rebuilds while the old index keeps answering
 - Return opens, Command-Return reveals in Finder, and Copy Path keeps the palette open with a HUD
+- ⌘Y and ⌘K → Quick Look open an image, PDF, text file and movie, and the movie plays; a `.yml`, `.zip` or
+  folder has no row and ⌘Y does nothing
+- With ⌘K Actions open, press ⌘Y (also after filtering the menu): Quick Look opens for the selected
+  file and stays key; closing it returns to the same row. On an unsupported file, ⌘Y leaves the menu open
+- Escape, Space and ⌘Y close Quick Look onto the same row, and typing reaches the search field
+- With Quick Look open, clicking another app closes it and the palette; it also opens over a full-screen app
 - A file and a folder drag into Finder as copies and into a browser's upload field; a cancelled drag
   flies back and leaves the palette up, a landed one hides it
 - Replacing a query quickly never lets an older result list overwrite the current query
@@ -781,6 +791,8 @@ Debug answers `tinycast-dev://`; use that scheme for every link below.
   checks resume. Settings search for "updates" reveals the toggle; settings.json edits and a backup
   round trip preserve the choice.
 - Every pane renders and the sidebar switches without flicker
+- Saving a new quicklink, snippet or custom command shows a "… created" HUD, and saving an edit shows
+  "… saved", whether the editor closes or returns to its browser; a failed save shows none
 - A feature switch takes effect in the launcher immediately; every setting survives relaunch
 - Export produces a `.tinycast`; import applies it and reports a per-category summary
 - Untick a category on export, and the import picker greys that row out rather than offering it

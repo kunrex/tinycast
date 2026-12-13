@@ -9,8 +9,8 @@ finishes.
 The pane carries the feature switch — off out of the box — and its launcher-visibility companion,
 both in `AppSettings` and in settings backups. Switching the feature off empties the launcher section and makes
 `CustomCommandCoordinator.runCustomCommand` — the single funnel for palette activation and global shortcuts — refuse to
-run anything; Carbon registrations and their bindings stay put, so re-enabling restores every shortcut
-without re-registering. "Show in launcher" only hides the section; shortcuts keep working.
+run anything; shortcuts leave Carbon but their bindings stay put, so re-enabling registers every
+shortcut again. "Show in launcher" only hides the section; shortcuts keep working.
 
 ## Invariants
 
@@ -20,7 +20,7 @@ without re-registering. "Show in launcher" only hides the section; shortcuts kee
 - A command that runs arbitrary shell is a security surface: the confirmation step cannot be bypassed, and
   an import of executable commands warns before it applies.
 - **A disabled command is inert, not gone.** `isEnabled == false` takes it out of the launcher slice
-  and `runCustomCommand` refuses it, so neither a row nor its still-registered shortcut can run it.
+  and `runCustomCommand` refuses it, and its shortcut leaves Carbon, so neither a row nor a key runs it.
   Name, command text, arguments, alias, favorite slot and shortcut stay exactly as they were, and the
   **Settings → Commands** row is the one place that turns it back on.
 - **An argument value is never spliced into the command text.** It is handed to zsh as a positional
@@ -76,8 +76,8 @@ working directory, root-search visibility, up to three arguments and the four ex
 monospaced native textarea without smart substitutions; its content grows with the page rather than
 scrolling internally. Tab walks the form, so ⌥Tab types a tab character.
 Argument rows keep their identities when one is removed, and Tab skips Add at the three-argument cap.
-⌘↵ validates and saves through the existing store; Escape discards the draft and restores the previous
-search and selection. Opening or saving is gated by the feature switch, just like running a command.
+⌘↵ validates and saves through the existing store, then confirms with a HUD: "Command created", or
+"Command saved" for an edit. Escape discards the draft and restores the previous search and selection. Opening or saving is gated by the feature switch, just like running a command.
 If the item is deleted from Settings during editing, Save reports that failure and keeps the draft.
 
 ## Execution contract

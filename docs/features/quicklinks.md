@@ -7,8 +7,8 @@ one quicklink adapt to typed input, the clipboard, the selection, or the date.
 The feature ships **off**. **Settings → Quicklinks** carries the switch and its launcher-visibility
 companion. Off is fully off: no launcher section, no `Create` / `Search` / `Import` / `Export`
 Quicklinks commands, and `QuicklinkCoordinator.openQuicklink` — the single funnel palette activation and global
-shortcuts both reach — refuses to open anything. Bindings stay registered, so re-enabling restores
-every shortcut without re-registering.
+shortcuts both reach — refuses to open anything. Shortcuts leave Carbon while it is off, so their keys
+reach other apps, and re-enabling registers them again.
 
 ## Invariants
 
@@ -236,7 +236,8 @@ least as wide as its field, using the control's actual bounds.
 Saving uses the existing store's validation and normalisation. Editing preserves the quicklink UUID,
 enabled flag, creation date and existing pin stamp, so its alias, shortcut and order survive. An error
 stays in the form without discarding the draft. Save/cancel returns to the preceding palette screen,
-including its query and selected row; an editor opened directly from settings closes instead.
+including its query and selected row; an editor opened directly from settings closes instead. A
+successful save confirms with a HUD: "Quicklink created", or "Quicklink saved" for an edit.
 
 ## Storage
 

@@ -25,8 +25,9 @@
 - **Paste Sequentially never promotes, and its walk is frozen at the first press.** `PasteSequence`
   keeps every entry's id, newest first, and resolves each against the live history, so a promotion
   cannot repeat or skip an entry and a deleted one is passed over rather than pasted.
-- **`Model/ClipboardStore.swift` keeps to Foundation plus SQLite3 and no other app source**, so
-  `ClipboardTests` can compile it standalone. It uses `isolated deinit` for its SQLite teardown.
+- **`Model/ClipboardStore.swift` keeps to Foundation plus SQLite3**, with shared `QuickLookPolicy`
+  deciding preview eligibility; `ClipboardTests` compiles both shipped sources. The store uses
+  `isolated deinit` for its SQLite teardown.
 - **An image capture keeps the generation from its pasteboard poll.** Clear History and store close
   retire it across conversion and file writing; a stale capture inserts nothing and leaves no blob.
 - A database that cannot be opened is deleted and recreated. That is sound because a history is
@@ -477,6 +478,15 @@ its maximum is a token.
 blob, a file already gone at export time is counted missing, and a restore drops a row whose path
 does not exist on this Mac — the same thing the Raycast import already does for an image path.
 Carrying file bytes would make a backup unbounded and defeat the point of referencing in place.
+
+## Quick Look
+
+⌘Y, or its ⌘K row, opens an image or a referenced file in the system's Quick Look panel.
+`ClipboardItem.offersQuickLook` is the one eligibility answer, from the path's extension through the same
+`QuickLookPolicy` as File Search. A text entry has no file, so it never offers it. The panel and its
+keyboard rules are [File Search's](file-search.md#quick-look). A captured image is titled **Image**,
+because its blob is named by UUID. A vanished file or image raises the HUD every action on that row uses,
+and deleting an entry closes the panel.
 
 ## Dragging out
 

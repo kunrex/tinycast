@@ -42,6 +42,7 @@ final class FileSearchCoordinator {
             FileSearchPolicy(
                 scopes: settings.fileSearchScopes,
                 ignorePatterns: settings.fileSearchEffectiveIgnorePatterns,
+                includesHiddenFiles: settings.fileSearchIncludesHiddenFiles,
                 homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
     }
 
@@ -112,6 +113,10 @@ final class FileSearchCoordinator {
     func showInFinder(_ result: FileSearchResult) {
         paletteCoordinator.hidePalette(restoreFocus: false)
         AppLauncher.showInFinder(result.url)
+    }
+
+    func toggleQuickLook(_ result: FileSearchResult) {
+        windowController.quickLook.toggle(result.url)
     }
 
     /// macOS's own share sheet, anchored to the palette's trailing edge so the row stays beside it.

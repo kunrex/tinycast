@@ -1187,7 +1187,17 @@ struct RootPaletteView: View {
             isDeleteKey: false, matches: { character == String($0).lowercased() })
         {
             let screen = screen
-            guard screen.perform(shortcut, at: selection(in: screen)) else { return false }
+            let selection = selection(in: screen)
+            if shortcut == .quickLook {
+                guard let item = screen.actions(at: selection)?.items.first(where: {
+                    $0.shortcut == "⌘Y" && $0.isSelectable
+                }) else { return false }
+                // Capture the row before closing, and give Quick Look the palette's responder chain.
+                closeMenus()
+                item.action()
+                return true
+            }
+            guard screen.perform(shortcut, at: selection) else { return false }
             if shortcut.closesMenu { closeMenus() }
             return true
         }

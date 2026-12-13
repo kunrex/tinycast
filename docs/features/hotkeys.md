@@ -112,8 +112,14 @@ action exactly as its command row does.
 The chord registers regardless of the launcher row. Search Files
 re-checks its feature switch before opening; see [file-search.md](file-search.md#invocation).
 Retired Notes commands are no longer enumerated or registered; stored bindings remain inert.
-A hidden launcher row does not disable its shortcut, but
-disabling the feature does. `SettingsBackup.HotkeyBackup` carries them as one `commands` map keyed by
+A hidden launcher row does not disable its shortcut, and feature-owned commands bypass Enable Commands.
+Disabling the feature does: whatever `AppCore.allowsHotKeyAction` refuses, `HotKeyManager.applyAllowance`
+unregisters from Carbon, so the key reaches other apps rather than being swallowed and ignored.
+Disabling one snippet, quicklink or custom command does the same for its own shortcut. Snippets load
+after `start()`, so their shortcuts register once the store's `snippets` arrive.
+Allowance refreshes, rebinding and Secure Input teardown never restore the saved window-switching
+shortcuts while Mimic macOS is on; turning it off restores only otherwise-allowed shortcuts.
+`SettingsBackup.HotkeyBackup` carries them as one `commands` map keyed by
 `CommandID` raw value.
 
 System actions are the fixed-catalog case: they persist under `hotkey.systemAction.<raw-id>`
@@ -298,6 +304,12 @@ on: any unused press turns it off, and turning it on needs a 75 ms hold. With ma
 input-source preference enabled, turning it on needs 150 ms, and a shorter press while it is off
 switches between the last ASCII source and a recent non-ASCII source. `HyperKeyQuickPress.effect` is
 that rule. A combo or a cancelled hold never runs its Quick Press action.
+
+When Universal Control forwards input, the sending Mac's Quartz tap can see Caps Lock go down and up
+while only the receiving Mac sees the letter. While it forwards, Tinycast also reads the physical
+keyboard and runs Quick Press only when the keyboard reports a solo press and Quartz recognizes the
+same release as Hyper. The Accessibility grant covers that read, so nothing is requested. If
+Tinycast is switched off under Input Monitoring, Quick Press uses the events visible to Quartz.
 
 ### Conflicts and diagnostics
 
