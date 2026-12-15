@@ -206,8 +206,71 @@ struct PaletteMenuClickTests {
             check(false, "SwiftUI mounts its native text field")
         }
 
+        controlledSearch(in: panel)
+
         print("Palette menu click tests: \(failures) failure(s)")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    private static func controlledSearch(in panel: PalettePanel) {
+        var edits: [String] = []
+        panel.onSearchTextEdit = { text in
+            edits.append(text)
+            return ""
+        }
+        defer { panel.onSearchTextEdit = nil }
+        let hosting = NSHostingView(
+            rootView: TextField("", text: .constant("")).frame(width: 360, height: 32))
+        panel.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        guard let field = textField(in: hosting), panel.makeFirstResponder(field),
+            let editor = panel.firstResponder as? NSTextView
+        else {
+            check(false, "controlled search obtains the SwiftUI field editor")
+            return
+        }
+        for key in ["w", "w", "s"] {
+            editor.insertText(key, replacementRange: editor.selectedRange())
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            check(editor.string.isEmpty, "constant empty resets without a render")
+        }
+        check(edits == ["w", "w", "s"], "repeated controlled keys dispatch once without accumulation")
+        panel.replaceFieldEditorText("GUESS")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        check(editor.string == "GUESS", "a programmatic controlled update reaches the editor")
+        check(edits == ["w", "w", "s"], "programmatic updates never report a user edit")
+        panel.onSearchTextEdit = { text in
+            edits.append(text)
+            return text.uppercased()
+        }
+        editor.insertText("x", replacementRange: editor.selectedRange())
+        check(editor.string == "GUESSX", "state-controlled transformations replace the proposed edit")
+        check(edits.last == "GUESSx", "controlled callbacks receive the proposed text, not its replacement")
+        panel.replaceFieldEditorText("")
+        check(editor.string.isEmpty, "programmatic controlled clear reaches the editor")
+        panel.onSearchTextEdit = { text in
+            edits.append(text)
+            return nil
+        }
+        editor.insertText("a", replacementRange: editor.selectedRange())
+        editor.insertText("b", replacementRange: editor.selectedRange())
+        check(editor.string == "ab", "uncontrolled input keeps accumulating")
+        check(Array(edits.suffix(2)) == ["a", "ab"], "uncontrolled edits report complete queries")
+        let beforeComposition = edits.count
+        editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0),
+                             replacementRange: NSRange(location: 0, length: 2))
+        panel.replaceFieldEditorText("")
+        check(editor.hasMarkedText(), "controlled reconciliation does not interrupt composition")
+        check(edits.count == beforeComposition, "marked text does not report a committed edit")
+        panel.onSearchTextEdit = { text in
+            edits.append(text)
+            return ""
+        }
+        editor.insertText("仮名", replacementRange: editor.markedRange())
+        check(
+            edits.count == beforeComposition + 1 && edits.last == "仮名",
+            "composition commit reports the committed text exactly once before reconciliation")
+        check(editor.string.isEmpty, "controlled reconciliation follows the composition callback")
     }
 
     private static func textField(in view: NSView) -> NSTextField? {

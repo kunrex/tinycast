@@ -633,6 +633,8 @@ run ExtensionFormTests     $E/Model/ExtensionFormMetrics.swift \
                            Tests/ExtensionListKeyTests.swift
 run ExtensionImageSizeTests $E/Model/ExtensionImageSize.swift
 run ExtensionSignInTests   $E/Service/ExtensionSignInSession.swift
+run ExtensionSearchTextTests $E/Model/RenderNode.swift \
+                             $E/Model/ExtensionSearchState.swift
 run ExtensionAccessoryTests $E/Model/RenderNode.swift \
                            $E/Model/ExtensionPickerItem.swift \
                            $E/Model/ExtensionSearchAccessory.swift \

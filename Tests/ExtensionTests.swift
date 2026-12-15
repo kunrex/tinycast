@@ -200,6 +200,7 @@ struct ExtensionTests {
         await runtimeChecks()
         await bundledModuleChecks()
         await navigationSearchRuntimeChecks()
+        await controlledSearchSelectionChecks()
         await searchAccessoryRuntimeChecks()
         await formStoreValueRuntimeChecks()
         await nodeContractChecks()
@@ -722,6 +723,12 @@ struct ExtensionTests {
                 == .init(handler: "2:onSelectionChange", itemID: "banana"))
         check("filtered selected item index", filtered.selectedItemIndex == 0)
         check(
+            "local query changes land on the filtered result",
+            filtered.selectionAfterQueryChange(from: 2, landingSelection: 0) == 0)
+        check(
+            "local query changes preserve navigation restoration",
+            list.selectionAfterQueryChange(from: 0, landingSelection: 2) == 2)
+        check(
             "an empty selection reports null",
             filtered.selectionChange(at: 1)
                 == .init(handler: "2:onSelectionChange", itemID: nil))
@@ -1163,6 +1170,79 @@ struct ExtensionTests {
             recorder.failures.joined(separator: "\n"))
         check("navigation needs no external calls", host.calls.isEmpty)
         await runtime.stop(session: "navigation")
+    }
+
+    @MainActor
+    static func controlledSearchSelectionChecks() async {
+        let (runtime, _, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        do {
+            try await runtime.boot(config: .current(supportDirectory: URL(fileURLWithPath: "/tmp")))
+        } catch {
+            check("controlled selection runtime boots", false, "\(error)")
+            return
+        }
+        let command = """
+            const { createElement: h, useState } = require("react");
+            const { List } = require("@raycast/api");
+            exports.default = function Command() {
+              const [tab, setTab] = useState("daily");
+              const [guess, setGuess] = useState("");
+              const [routed, setRouted] = useState("");
+              return h(List, {
+                selectedItemId: tab, searchText: guess,
+                onSelectionChange: id => { setTab(id); setGuess(""); },
+                onSearchTextChange: text => { setGuess(text); setRouted(tab + ":" + text); },
+                navigationTitle: routed
+              }, h(List.Item, { id: "daily", title: "Daily Wordle" }),
+                 h(List.Item, { id: "unlimited", title: "Wordle Unlimited" }));
+            };
+            """
+        await runtime.start(
+            session: "selection", code: command, file: URL(fileURLWithPath: "/tmp/selection.js"),
+            mode: .view, context: launchContext())
+        await settle()
+        guard let initial = recorder.trees.last,
+            let selectionHandler = ExtensionScreen(tree: initial, query: "").selectionHandler
+        else {
+            check("controlled selection fixture renders", false)
+            return
+        }
+        var selection = 1
+        await runtime.dispatch(session: "selection", handler: selectionHandler, payload: "[\"unlimited\"]")
+        await settle()
+        for query in ["a", "an", "ang"] {
+            guard let previous = recorder.trees.last,
+                let handler = ExtensionSearchState.SearchText(tree: previous).handler
+            else {
+                check("controlled search handler renders", false)
+                return
+            }
+            await runtime.dispatch(session: "selection", handler: handler, payload: "[\"\(query)\"]")
+            await settle()
+            guard let tree = recorder.trees.last else { return }
+            let screen = ExtensionScreen(tree: tree, query: query)
+            selection = screen.selectionAfterQueryChange(from: selection, landingSelection: 0)
+            check("managed search retains Unlimited", selection == 1)
+            check("search handler routes to Unlimited", screen.navigationTitle == "unlimited:\(query)")
+            check("controlled query is echoed", ExtensionSearchState.SearchText(tree: tree).value == query)
+            if let change = screen.selectionChange(at: selection), let itemID = change.itemID {
+                check("selection feedback remains Unlimited", itemID == "unlimited")
+                await runtime.dispatch(
+                    session: "selection", handler: change.handler, payload: "[\"\(itemID)\"]")
+                await settle()
+            }
+        }
+        let stale = ExtensionScreen(tree: initial, query: "ang")
+        check(
+            "stale rendered selectedItemId must not override native navigation on edits",
+            stale.selectedItemIndex == 0
+                && stale.selectionAfterQueryChange(from: 1, landingSelection: 0) == 1)
+        check(
+            "managed search clamps a removed selection",
+            stale.selectionAfterQueryChange(from: 9, landingSelection: 0) == 1)
+        check("controlled selection has no runtime failures", recorder.failures.isEmpty)
+        await runtime.stop(session: "selection")
     }
 
     // MARK: - End-to-end through JavaScriptCore

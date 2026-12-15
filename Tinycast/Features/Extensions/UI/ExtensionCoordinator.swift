@@ -311,9 +311,17 @@ final class ExtensionCoordinator {
         return ExtensionSearchState.Screen(query: palette.query, selection: palette.selection)
     }
 
+    func synchronizeSearchText(in tree: RenderTree) {
+        guard palette.mode == .extensionCommand, !palette.isComposing,
+            let text = ExtensionSearchState.SearchText(tree: tree).value
+        else { return }
+        palette.query = text
+    }
+
     func showExtensionSearch(_ search: ExtensionSearchState.Screen, tree: RenderTree) {
-        let count = ExtensionScreen(tree: tree, query: search.query).items.count
-        palette.query = search.query
+        let query = ExtensionSearchState.SearchText(tree: tree).query(afterEditing: search.query)
+        let count = ExtensionScreen(tree: tree, query: query).items.count
+        palette.query = query
         palette.selection = min(max(search.selection, 0), max(count - 1, 0))
     }
 

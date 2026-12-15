@@ -1,4 +1,26 @@
 struct ExtensionSearchState: Sendable {
+    struct SearchText: Equatable, Sendable {
+        let value: String?
+        let handler: String?
+
+        init(tree: RenderTree) {
+            let root = tree.activeRoot
+            let isSearchable = root?.type == "List" || root?.type == "Grid"
+            if isSearchable, case .string(let text) = root?.props["searchText"] {
+                value = text
+            } else {
+                value = nil
+            }
+            handler = isSearchable ? root?.handler("onSearchTextChange") : nil
+        }
+
+        func query(afterEditing text: String) -> String { value ?? text }
+
+        func handler(afterClearing query: String) -> String? {
+            value == nil && !query.isEmpty ? handler : nil
+        }
+    }
+
     struct Screen: Equatable, Sendable {
         var query = ""
         var selection = 0

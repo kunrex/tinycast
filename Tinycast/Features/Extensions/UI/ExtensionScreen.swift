@@ -197,6 +197,10 @@ struct ExtensionScreen: Equatable {
         return items.firstIndex { $0.node.string("id") == selectedItemID }
     }
 
+    func selectionAfterQueryChange(from selection: Int, landingSelection: Int) -> Int {
+        filtersLocally ? landingSelection : min(max(selection, 0), max(items.count - 1, 0))
+    }
+
     /// Resolves the List/Grid callback after local filtering changes the visible row order.
     func selectionChange(at index: Int) -> SelectionChange? {
         guard let selectionHandler else { return nil }

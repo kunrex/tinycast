@@ -780,6 +780,24 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         Task { await runtime.dispatch(session: sessionID, handler: handler, payload: payload) }
     }
 
+    func searchText(afterEditing text: String) -> String {
+        guard case .rendered(let tree) = state else { return text }
+        return ExtensionSearchState.SearchText(tree: tree).query(afterEditing: text)
+    }
+
+    func editSearchText(_ text: String) -> String {
+        guard case .rendered(let tree) = state else { return text }
+        let search = ExtensionSearchState.SearchText(tree: tree)
+        let query = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        if let handler = search.handler { dispatch(handler: handler, arguments: [query]) }
+        return search.query(afterEditing: query)
+    }
+
+    func synchronizeSearchText() {
+        guard case .rendered(let tree) = state else { return }
+        coordinator?.synchronizeSearchText(in: tree)
+    }
+
     func searchQueryChanged(to query: String) {
         searchState.queryChanged(to: query)
     }
@@ -838,12 +856,28 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     func runtime(_ runtime: ExtensionRuntime, session: String, didRender tree: RenderTree) {
         guard session == sessionID else { return }
+        let previousSearch: ExtensionSearchState.SearchText?
+        if case .rendered(let previousTree) = state {
+            previousSearch = ExtensionSearchState.SearchText(tree: previousTree)
+        } else {
+            previousSearch = nil
+        }
+        var didNavigate = false
         if let current = coordinator?.extensionSearch,
             let search = searchState.navigate(to: tree.depth, current: current)
         {
+            didNavigate = true
             coordinator?.showExtensionSearch(search, tree: tree)
         }
         state = .rendered(tree)
+        coordinator?.synchronizeSearchText(in: tree)
+        let search = ExtensionSearchState.SearchText(tree: tree)
+        if !didNavigate, previousSearch?.handler == nil, search.value == nil,
+            let handler = search.handler,
+            let query = coordinator?.extensionSearch?.query, !query.isEmpty
+        {
+            dispatch(handler: handler, arguments: [query])
+        }
         navigationDepth = tree.depth
         seedSearchBarAccessory(in: tree)
     }
@@ -902,7 +936,14 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     func clearSearchBar() {
+        let query = coordinator?.extensionSearch?.query ?? ""
         coordinator?.clearSearchBar()
+        synchronizeSearchText()
+        if case .rendered(let tree) = state,
+            let handler = ExtensionSearchState.SearchText(tree: tree).handler(afterClearing: query)
+        {
+            dispatch(handler: handler, arguments: [""])
+        }
     }
 
     func openPreferences(scope: String) {

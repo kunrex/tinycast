@@ -252,9 +252,17 @@ screens hold (see [palette.md](palette.md)).
   carries both the flat `selection` index and the scroll id, and is the `ForEach` identity of the row
   and the grid cell alike — see the scroll-id rule in [ui.md](../ui.md#rows-selection-hover).
   A matching `selectedItemId` seeds the palette highlight when the screen first appears.
+  Query edits keep the current selection when the extension manages filtering; locally filtered
+  lists still land on their search results. A stale rendered `selectedItemId` is not reapplied on edits.
   `onSelectionChange` is reported with that visible item's string id. The observer keys on the id,
   not just the numeric index, because local filtering can replace row zero without changing the
   palette selection; an empty result reports `null`, matching the API contract.
+- **Controlled search text** — List/Grid `searchText` owns the field whenever it is a string,
+  including `""`. User edits report the proposed text through `onSearchTextChange`, then the field
+  keeps the latest controlled value even if React never commits again (for example, Arcade's keys).
+  Rendered updates, startup and navigation restoration apply it without callback feedback; it wins
+  over a saved query or launch fallback. Without the prop, search stays native and uncontrolled.
+  Marked IME text is left alone until composition ends.
 - **Search-bar dropdown** — `List.Dropdown` and `Grid.Dropdown` draw as
   `ExtensionSearchAccessoryButton` at the header's trailing edge and drop `ExtensionPickerList` as one
   of the palette's `OpenMenu` cases, so the arrows, ↵, Escape and the click-away come from the one menu
@@ -453,6 +461,7 @@ would, so a command that took the search text over sees the empty string. Only o
 Escape and a bare backspace pop the extension's own navigation stack, and only leave the command once
 it's at its root. Pushed screens stay mounted, so popping back restores their state. Each pushed
 screen starts with an empty search; going back restores the parent's query and selected row.
+A List/Grid's controlled `searchText` takes precedence over that empty or restored query.
 
 ## Turning it on
 

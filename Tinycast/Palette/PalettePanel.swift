@@ -16,6 +16,8 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     var onCommandShortcut: ((NSEvent) -> Bool)?
     /// The palette's typing context, handed over each time a field takes focus.
     var onFieldEditorFocused: ((NSTextInputContext) -> Void)?
+    /// A committed search edit; returning text reconciles the editor without another edit event.
+    var onSearchTextEdit: ((String) -> String?)?
     /// Inline argument fields use arrows at their text boundaries to continue their focus ring.
     var onHeaderFieldBoundaryArrow: ((HeaderFieldBoundary) -> Bool)?
     var onDismissMenu: (() -> Void)?
@@ -32,6 +34,13 @@ final class PalettePanel: NSPanel, AnimatedPanel {
 
     /// SwiftUI's text fields all edit through the window's one shared field editor.
     private var fieldEditor: NSTextView? { firstResponder as? NSTextView }
+
+    func replaceFieldEditorText(_ text: String) {
+        guard let editor = fieldEditor, !editor.hasMarkedText(), editor.string != text else { return }
+        (editor.delegate as? NSTextField)?.stringValue = text
+        editor.string = text
+        editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+    }
 
     func selectAllFieldEditorText() {
         fieldEditor?.selectAll(nil)
@@ -65,6 +74,14 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         trackComposition()
         if let context = fieldEditorContext { onFieldEditorFocused?(context) }
         return true
+    }
+
+    @objc private func fieldEditorTextChanged(_ notification: Notification) {
+        guard let editor = notification.object as? NSTextView, editor === fieldEditor,
+            !editor.hasMarkedText(), let text = onSearchTextEdit?(editor.string)
+        else { return }
+        // A constant controlled value needs a reset even when React never commits again.
+        replaceFieldEditorText(text)
     }
 
     /// Selection is the only notification a marked-text change posts; `didChange` waits for commit.
@@ -261,6 +278,9 @@ final class PalettePanel: NSPanel, AnimatedPanel {
             defer: false
         )
 
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(fieldEditorTextChanged(_:)),
+            name: NSTextView.didChangeNotification, object: nil)
         isFloatingPanel = true
         acceptsMouseMovedEvents = true
         level = .palette

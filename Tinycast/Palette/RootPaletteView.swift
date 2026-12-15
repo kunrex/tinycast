@@ -302,7 +302,7 @@ struct RootPaletteView: View {
                 .background(
                     WindowReader {
                         hostWindow = $0
-                        installHeaderArrowHandler(in: $0)
+                        installHeaderFieldHandlers(in: $0)
                     }
                 )
                 // The window's frame is the size source, so the glass and clip stay matched.
@@ -373,7 +373,12 @@ struct RootPaletteView: View {
             }
             .onChange(of: vm.isVisible) { resetCompactSelection() }
             .onChange(of: vm.isComposing) {
-                if vm.isComposing { resetCompactSelection() }
+                if vm.isComposing {
+                    resetCompactSelection()
+                } else if vm.mode == .extensionCommand {
+                    extensions.synchronizeSearchText()
+                    if searchFocused { (hostWindow as? PalettePanel)?.replaceFieldEditorText(vm.query) }
+                }
             }
             .onChange(of: compactCommands) {
                 compactSelection.reconcile(commands: compactCommands)
@@ -383,21 +388,12 @@ struct RootPaletteView: View {
             .onChange(of: vm.query) {
                 resetCompactSelection()
                 if vm.collapseQueryLineBreaks() { return }
-                land(restoringSelection: true)
+                land(restoringSelection: true, queryChanged: true)
                 if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
                 if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
                 if vm.mode == .dictionary { dictionary.lookUp(vm.query) }
                 if vm.mode == .menuSearch { menuSearch.filter(vm.query) }
                 if vm.mode == .switchWindows { core.windowSwitchCoordinator.filterQuery() }
-                // A command that took over the search text filters its own list.
-                if vm.mode == .extensionCommand, let handler = extensionScreen.searchTextHandler {
-                    extensions.dispatch(handler: handler, arguments: [vm.query])
-                }
-            }
-            // Anything typed while the command was still starting predates its handler.
-            .onChange(of: extensionScreen.searchTextHandler) { previous, handler in
-                guard previous == nil, let handler, !vm.query.isEmpty else { return }
-                extensions.dispatch(handler: handler, arguments: [vm.query])
             }
             .modifier(ExtensionSelectionForwarder(screen: extensionScreen, selection: vm.selection))
             // A narrower list means the old index points at a different row, or at none.
@@ -439,6 +435,7 @@ struct RootPaletteView: View {
             // `prepare` may change nothing else, so this still lands the list as freshly opened.
             .onChange(of: vm.resetToken) {
                 if menuOpen { closeMenus() }
+                if vm.mode == .extensionCommand { extensions.synchronizeSearchText() }
                 land()
             }
             // ⌘. arrives as a token rather than a key press. See `PaletteState.pinChordToken`.
@@ -463,10 +460,12 @@ struct RootPaletteView: View {
             .onDisappear {
                 menuPanel.hide()
                 (hostWindow as? PalettePanel)?.onHeaderFieldBoundaryArrow = nil
+                (hostWindow as? PalettePanel)?.onSearchTextEdit = nil
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
             .onAppear {
                 searchFocused = !screen.hidesSearchField
+                if vm.mode == .extensionCommand { extensions.synchronizeSearchText() }
                 land()
                 focusPendingArgument()
             }
@@ -582,7 +581,7 @@ struct RootPaletteView: View {
                     returnFocusToSearchField()
                 case .clearQuery:
                     if settings.compactMode, vm.mode == .launcher { vm.forceExpanded = true }
-                    vm.query = ""
+                    editSearchText("")
                 case .exitExtensionScreen:
                     core.extensionCoordinator.exitExtensionScreen()
                 case .goBack:
@@ -871,8 +870,9 @@ struct RootPaletteView: View {
 
     /// The one search field — empty it's a drag handle, and any text hands every press to editing.
     private var searchField: some View {
-        @Bindable var vm = vm
-        return TextField("", text: $vm.query)
+        TextField("", text: Binding(get: { vm.query }, set: { text in
+            vm.query = vm.mode == .extensionCommand ? extensions.searchText(afterEditing: text) : text
+        }))
             .textFieldStyle(.plain)
             .font(metrics.typography.searchField)
             .tint(Theme.Colors.textPrimary)
@@ -910,6 +910,10 @@ struct RootPaletteView: View {
                 // A hidden field takes no caret, so it claims no I-beam region either.
                 vm.searchFieldFrame = hidesSearchField ? .zero : $0
             }
+    }
+
+    private func editSearchText(_ text: String) {
+        vm.query = vm.mode == .extensionCommand ? extensions.editSearchText(text) : text
     }
 
     private func bottomBar(
@@ -1243,9 +1247,13 @@ struct RootPaletteView: View {
     // MARK: - Actions
 
     /// Every reset lands here, so handlers that fire together agree in whatever order they run.
-    private func land(restoringSelection: Bool = false) {
+    private func land(restoringSelection: Bool = false, queryChanged: Bool = false) {
         let restored = restoringSelection ? vm.restoredSelection : nil
-        let landing = restored.map { min($0, max(screen.rows.count - 1, 0)) } ?? screen.landingSelection
+        var landing = restored.map { min($0, max(screen.rows.count - 1, 0)) } ?? screen.landingSelection
+        if queryChanged, vm.mode == .extensionCommand {
+            landing = extensionScreen.selectionAfterQueryChange(
+                from: vm.selection, landingSelection: landing)
+        }
         vm.selection = landing
         scroll = ScrollIntent(kind: restored != nil ? .follow : landing == 0 ? .top : .center)
     }
@@ -1356,9 +1364,14 @@ struct RootPaletteView: View {
         searchFocused = next == nil
     }
 
-    /// Right at an inline field's end and Left at its start continue the same ring as Tab.
-    private func installHeaderArrowHandler(in window: NSWindow?) {
+    private func installHeaderFieldHandlers(in window: NSWindow?) {
         guard let panel = window as? PalettePanel else { return }
+        panel.onSearchTextEdit = { text in
+            guard searchFocused, vm.mode == .extensionCommand else { return nil }
+            let query = extensions.editSearchText(text)
+            vm.query = query
+            return query
+        }
         panel.onHeaderFieldBoundaryArrow = { boundary in
             if isCollapsed {
                 return moveCompactSelection(boundary == .leading ? -1 : 1)
