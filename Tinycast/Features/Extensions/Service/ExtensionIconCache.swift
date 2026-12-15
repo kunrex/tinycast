@@ -72,7 +72,17 @@ enum ExtensionIconCache {
         let rewritten = resolved.replacing(#/(fill|stroke)(\s*=\s*["']|\s*:\s*)transparent\b/#) {
             "\($0.1)\($0.2)none"
         }
-        return Data(rewritten.utf8)
+        // AppKit treats eight-digit hex paints as opaque black, including a transparent overlay.
+        let compatible = rewritten.replacing(
+            #/(fill|stroke)(\s*=\s*["']|\s*:\s*)#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})\b/#
+        ) { match in
+            let red = Int(match.3, radix: 16)!
+            let green = Int(match.4, radix: 16)!
+            let blue = Int(match.5, radix: 16)!
+            let alpha = Double(Int(match.6, radix: 16)!) / 255
+            return "\(match.1)\(match.2)rgba(\(red),\(green),\(blue),\(alpha))"
+        }
+        return Data(compatible.utf8)
     }
 
     /// Whole names only: `raycast-red` sits inside `raycast-red-invented`.

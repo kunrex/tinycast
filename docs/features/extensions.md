@@ -985,7 +985,11 @@ fitted: the extension that drew it has already sized it, and rasterizing would c
 Change the number only against a rendered strip of real icons; it means nothing on its own.
 `ExtensionIconTests` guards the invariant: padding in the source cannot change the drawn size, and a
 `data:` payload decodes in either encoding — and one naming a `raycast-*` colour draws ink, in the
-stroke that appearance calls for.
+stroke that appearance calls for. Inline SVG `fill`/`stroke` paints also normalize `transparent` to
+`none` and eight-digit `#RRGGBBAA` to `rgba(...)` before AppKit decodes them. Native SVG decoding
+otherwise paints eight-digit hex as opaque black: a trailing transparent rectangle can hide all
+previous shapes and text. Pixel tests cover populated base64 rows with different letters, clear
+gaps and half-alpha empty tiles; the original viewBox and native text rendering are preserved.
 
 - `ExtensionAppearance` (symbol + `ExtensionTint`) is stored per extension by manifest name in
   `ExtensionAppearanceStore`, and applies to **every command** of that extension — the same inheritance

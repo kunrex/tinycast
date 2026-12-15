@@ -84,6 +84,67 @@ struct ExtensionIconTests {
         expect(passed != nil, "an inline photo is passed through untouched")
     }
 
+    /// Arcade's submitted rows include native text and a final transparent, full-cover paint.
+    static func eightDigitSVGPaintsRender() async {
+        var rows: [NSBitmapImageRep] = []
+        for word in ["CRANE", "STOUT", ""] {
+            let svg = wordleRow(word)
+            guard let image = await drawnImage(svg, isDark: false, base64: true),
+                let pixels = rasterize(image, width: 520, height: 100)
+            else { return expect(false, "the base64 row decodes") }
+            expect(image.size == NSSize(width: 2600, height: 500), "the viewBox size survives")
+            let tile = pixels.colorAt(x: 10, y: 50)!.usingColorSpace(.sRGB)!
+            let gap = pixels.colorAt(x: 102, y: 50)!
+            expect(gap.alphaComponent == 0, "the final transparent overlay leaves the gaps clear")
+            if word.isEmpty {
+                expect(abs(tile.alphaComponent - 127.0 / 255) < 0.01, "empty tiles retain half alpha")
+                expect(abs(tile.redComponent - 212.0 / 255) < 0.01, "empty tiles retain their color")
+            } else {
+                expect(tile.alphaComponent == 1, "submitted tiles stay opaque")
+                expect(abs(tile.greenComponent - 170.0 / 255) < 0.01, "green tiles retain their color")
+                let whites = (0..<100).reduce(0) { count, y in
+                    count + (0..<520).filter { x in
+                        let color = pixels.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                        return color.alphaComponent > 0.95
+                            && min(color.redComponent, color.greenComponent, color.blueComponent) > 0.95
+                    }.count
+                }
+                expect(whites > 1000, "\(word) renders white text, not a black overlay: \(whites)")
+                rows.append(pixels)
+            }
+        }
+        if rows.count == 2 {
+            expect(rows[0].tiffRepresentation != rows[1].tiffRepresentation, "new row payloads draw differently")
+        }
+
+        for paint in ["fill='#CAB45880'", "style='fill:#CAB45880'", "stroke=\"#CAB45880\" stroke-width=\"40\" fill=\"none\""] {
+            let svg = "<svg width='100' height='100'><rect width='100' height='100' \(paint)/></svg>"
+            let color = await drawnImage(svg, isDark: false).flatMap(inkColor)
+            expect(abs((color?.alphaComponent ?? 0) - 128.0 / 255) < 0.01, "alpha paint: \(paint)")
+        }
+    }
+
+    /// The same geometry, text attributes and paints as Arcade's generateRow.
+    static func wordleRow(_ word: String) -> String {
+        let letters = Array(word)
+        let colors = ["#6BAA64", "#CAB458", "#787C7E", "#6BAA64", "#787C7E"]
+        var svg = "<svg viewBox=\"0 0 2600 500\" xmlns=\"http://www.w3.org/2000/svg\">"
+        for index in 0..<5 {
+            let x = 525 * index
+            if letters.isEmpty {
+                svg += "<rect x=\"\(x)\" width=\"500\" height=\"500\" fill=\"#D4D6DA7F\"/>"
+            } else {
+                svg += """
+                    <rect x="\(x)" width="500" height="500" fill="\(colors[index])"/>
+                    <text x="\(x + 250)" y="416.6666666666667" text-anchor="middle" \
+                    alignment-baseline="middle" class="large" font-size="300" font-weight="bold" \
+                    fill="white" font-family="Helvetica Neue">\(letters[index])</text>
+                    """
+            }
+        }
+        return svg + "<rect width=\"4000\" height=\"500\" fill=\"#00000000\"/></svg>"
+    }
+
     /// A stroked ring, thick enough that a 96pt raster samples the colour cleanly.
     static func circle(stroke: String) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100px\" height=\"100px\"><circle "
@@ -207,18 +268,17 @@ struct ExtensionIconTests {
     }
 
     /// The image drawn into a fixed 96pt canvas, which every pixel assertion reads from.
-    static func rasterize(_ image: NSImage) -> NSBitmapImageRep? {
-        let side = 96
+    static func rasterize(_ image: NSImage, width: Int = 96, height: Int = 96) -> NSBitmapImageRep? {
         guard
             let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                 bytesPerRow: 0, bitsPerPixel: 0), let ctx = NSGraphicsContext(bitmapImageRep: rep)
         else { return nil }
-        rep.size = NSSize(width: side, height: side)
+        rep.size = NSSize(width: width, height: height)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = ctx
-        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
         NSGraphicsContext.restoreGraphicsState()
         return rep
     }
@@ -228,6 +288,7 @@ struct ExtensionIconTests {
         missingFileFallsBack()
         await inlineDataURLsDecode()
         await paletteColorsInSVGResolve()
+        await eightDigitSVGPaintsRender()
 
         print(failures == 0 ? "Extension icon tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)
