@@ -26,16 +26,21 @@ streamed `<think>` block is suppressed. Reasoning-effort configuration and citat
   and return when it is on. The flag grants keystroke delivery into other apps, so like
   `snippetsEnabled` it is excluded from settings backups — an import must never arm it.
 - **One funnel, whichever way an action started.** A shortcut and a launcher row both land on
-  `QuickActionCoordinator.run(_:)`, which captures the target **before** hiding the palette. An
-  external app is the target. Hiding there rather than at each caller keeps the two paths identical.
+  `QuickActionCoordinator.run(_:)`. Launcher rows retain the displaced external app as their target,
+  never the launcher query. Hotkeys first inspect Tinycast's actual key window and responder: an
+  editable native selection is captured synchronously, before hiding or moving focus. Its source
+  stays open, including palette editors. An unavailable local selection refuses locally rather than
+  transforming text in a previously used external app. With no local key window, external capture
+  and delivery are unchanged.
 - **Enabling is consent, and it is the only place Accessibility is requested.** The toggle confirms
   through `DialogController` first and then calls `Permissions.ensureAccessibility()`, the pattern
   `SnippetCoordinator.setSnippetsEnabled` established. Everything else — a shortcut press, a
   delivery — uses `isAccessibilityTrusted()` and degrades to a HUD.
 - **Tinycast is never an event target.** `QuickActionRunner.selection(in:using:)` refuses our own
   bundle identifier, and `TextInjector.targetAcceptsInjection` refuses it again before every event post,
-  along with anything raised while Secure Event Input is up.
-  A shortcut pressed with Settings frontmost, or in a password field, does nothing and says so.
+  along with anything raised while Secure Event Input is up. Local editable selections use AppKit
+  directly, without Accessibility, synthetic keys or a pasteboard lease. Read-only text, generated
+  result panels, secure fields and active IME composition are not local inputs.
 - **One run at a time.** Two overlapping runs would race for one selection, and the second would
   replace text the first had already changed. `QuickActionCoordinator` holds a single task and
   refuses a second while it lives; a generation token stops a task that finishes after being
@@ -263,8 +268,20 @@ never sends one, since a typed keyword leaves nothing selected.
 ## Delivery
 
 `TextInjector` — shared with Snippets and Quicklinks, and owned by `AppCore` — does
-the replacement in external apps. Notes' in-process selection/replacement path is retired; shared
-text injection remains unchanged.
+the replacement in external apps; shared text injection remains unchanged.
+
+`QuickActionEditableSelection` handles only Quick Actions in local native editors. It preserves the
+same per-action Replace / Preview choice, with no chaining or history. Replacement uses
+`shouldChangeText`, text storage and `didChangeText`, preserving bindings and native undo. At delivery
+it revalidates the source window, responder, field-editor owner/session, delegate, text storage,
+complete content and selected range, and refuses hidden, read-only, secure or composing sources.
+Stale delivery uses the existing copied-result failure fallback, never an external target.
+
+A local preview keeps its source editor alive. The palette's resign-key dismissal is bypassed only
+while that source hands key focus to its Quick Action preview, not for arbitrary focus loss. The
+preview sits above its source window. Outside focus loss dismisses both preview and source palette;
+returning focus to the source dismisses only the preview. Escape and Replace restore the source
+without hiding it or tearing down its editor before replacement. Copy keeps the preview open.
 `replaceSelection(with:in:)` takes the interactive path: no keyword to match, no generation to
 cancel, because a shortcut is an explicit gesture rather than an expansion the app decided to
 attempt. Its serial delivery queue is what stops two features fighting over the pasteboard lease.
@@ -303,7 +320,16 @@ failure handler, so automatic expansion stays silent as before.
   and ⌘Space, and the chord is free for something else to take.
 - Type "quick actions" in ⌘Space: the section lists the shipped four beside the custom ones.
 - Give Fix Grammar and a custom action an alias in the pane, then type each alias in ⌘Space.
-- Press a shortcut with Tinycast's own Settings window frontmost: refused, with a HUD.
+- Select editable text in Settings and in a palette form (single-line and multiline). Run direct
+  Replace and Preview actions by hotkey: the source stays open, Replace updates its binding, and
+  Undo restores it. Repeat with a custom action and Translate, including retranslation.
+- While a local action generates or previews, edit the source, move its selection, switch fields,
+  close its window or start IME composition: replacement refuses and copies the result instead.
+- From a palette editor's preview, click an external app: both preview and palette close. Repeat
+  with Escape and Replace: the palette stays open and regains focus; Replace still updates the editor.
+  Click the source editor instead: only the preview closes.
+- With a Tinycast editor focused but no usable selection, the hotkey refuses locally even if an
+  external app was previously targeted. Read-only and generated result selections never start a run.
 - Press one in a password field: refused.
 - Summarize a long selection: the panel streams, grows without the title drifting, and scrolls past
   `quickActionPanelBody`.
@@ -325,5 +351,7 @@ failure handler, so automatic expansion stays silent as before.
   the text unchanged rather than calling the pair unsupported.
 - Revoke Accessibility while enabled: a HUD explains instead of failing silently.
 - Harnesses: `QuickActionTests` (action metadata, prompt boundaries, preview choices, routes and
-  their repair) and
-  `TextDiffTests` (exact chunks, coalescing, Unicode, ties, token boundaries and fast paths).
+  their repair), `QuickActionEditableSelectionTests` (native replacement, undo, stale sources,
+  shared field-editor sessions and refused inputs), `QuickActionPanelTests` (source focus-loss
+  propagation and Escape/Replace preservation), `FormInputTests` (local replacement bindings),
+  and `TextDiffTests` (exact chunks, coalescing, Unicode, ties, token boundaries and fast paths).

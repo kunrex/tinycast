@@ -154,18 +154,39 @@ final class QuickActionCoordinator {
         ranking.reset(itemKey: action.entryID)
     }
 
-    func run(id: UUID) {
-        guard let action = customActions.action(id: id) else { return }
-        run(.custom(action))
+    private enum Destination {
+        case externalApp(NSRunningApplication?)
+        case editable(QuickActionEditableSelection)
     }
 
-    func run(_ action: QuickAction) {
+    func run(id: UUID, fromLauncher: Bool = false) {
+        guard let action = customActions.action(id: id) else { return }
+        run(.custom(action), fromLauncher: fromLauncher)
+    }
+
+    func run(_ action: QuickAction, fromLauncher: Bool = false) {
         guard settings.quickActionsEnabled, running == nil else { return }
-        let target = paletteCoordinator.targetApp
-        if paletteCoordinator.isVisible {
-            paletteCoordinator.hidePalette(restoreFocus: false)
+        let target: Destination
+        if !fromLauncher, let window = NSApp.keyWindow {
+            // An unavailable local selection must never fall through to the previous external app.
+            guard !(window is QuickActionPanel),
+                let selection = QuickActionEditableSelection(window: window)
+            else {
+                reportRefusal(.noSelection)
+                return
+            }
+            target = .editable(selection)
+        } else {
+            target = .externalApp(paletteCoordinator.targetApp)
+            if paletteCoordinator.isVisible {
+                paletteCoordinator.hidePalette(restoreFocus: false)
+            }
         }
         start { [weak self] in await self?.begin(action, target: target) }
+    }
+
+    func keepsSourcePaletteOnResign(_ window: NSWindow) -> Bool {
+        panels.isTakingKey(from: window)
     }
 
     func cancel() {
@@ -188,10 +209,15 @@ final class QuickActionCoordinator {
         }
     }
 
-    private func begin(_ action: QuickAction, target: NSRunningApplication?) async {
+    private func begin(_ action: QuickAction, target: Destination) async {
         let selection: String
         do {
-            selection = try await QuickActionRunner.selection(in: target, using: injector)
+            switch target {
+            case .externalApp(let app):
+                selection = try await QuickActionRunner.selection(in: app, using: injector)
+            case .editable(let source):
+                selection = try QuickActionRunner.accepted(source.text)
+            }
         } catch let failure as QuickActionFailure {
             reportRefusal(failure)
             return
@@ -230,7 +256,7 @@ final class QuickActionCoordinator {
     }
 
     private func perform(
-        _ state: QuickActionPanelState, target: NSRunningApplication?, previewing: Bool
+        _ state: QuickActionPanelState, target: Destination, previewing: Bool
     ) async {
         do {
             let text = try await produce(state, previewing: previewing)
@@ -284,7 +310,7 @@ final class QuickActionCoordinator {
     }
 
     /// A replacement that never lands would otherwise lose the reply, so the clipboard keeps it.
-    private func deliver(_ text: String, to target: NSRunningApplication?, action: QuickAction) {
+    private func deliver(_ text: String, to target: Destination, action: QuickAction) {
         let onDelivered: @MainActor @Sendable () -> Void = { [weak self] in
             self?.core.showMessage(String(localized: "\(action.title) applied"))
         }
@@ -294,8 +320,13 @@ final class QuickActionCoordinator {
                 String(localized: "\(action.title) couldn't replace the selection — copied instead"),
                 tone: .danger)
         }
-        injector.replaceSelection(
-            with: text, in: target, onDelivered: onDelivered, onFailed: onFailed)
+        switch target {
+        case .externalApp(let app):
+            injector.replaceSelection(
+                with: text, in: app, onDelivered: onDelivered, onFailed: onFailed)
+        case .editable(let source):
+            if source.replace(with: text) { onDelivered() } else { onFailed() }
+        }
     }
 
     /// A failure the reader cannot see is a hotkey that silently did nothing.
@@ -307,11 +338,18 @@ final class QuickActionCoordinator {
         state.fail(error.localizedDescription)
     }
 
-    private func present(_ state: QuickActionPanelState, target: NSRunningApplication?) {
+    private func present(_ state: QuickActionPanelState, target: Destination) {
+        let sourceWindow: NSWindow?
+        if case .editable(let source) = target { sourceWindow = source.window } else { sourceWindow = nil }
         panels.present(
             state,
             metrics: settings.interfaceSize.metrics,
             languages: offeredLanguages,
+            sourceWindow: sourceWindow,
+            onSourceFocusLost: { [weak self] window in
+                guard window is PalettePanel else { return }
+                self?.paletteCoordinator.hidePalette(restoreFocus: false)
+            },
             onRetranslate: { [weak self] language in
                 state.targetLanguage = language
                 self?.rerun(state, target: target)
@@ -321,7 +359,7 @@ final class QuickActionCoordinator {
             })
     }
 
-    private func rerun(_ state: QuickActionPanelState, target: NSRunningApplication?) {
+    private func rerun(_ state: QuickActionPanelState, target: Destination) {
         state.restart()
         start { [weak self] in await self?.perform(state, target: target, previewing: true) }
     }

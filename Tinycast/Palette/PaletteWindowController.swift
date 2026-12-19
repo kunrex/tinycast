@@ -207,6 +207,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         commandEscapeTap.disable()
         guard isVisible, !core.isShowingDialog else { return }
         if core.palette.menuOpen { return }
+        if let window = notification.object as? NSWindow,
+            core.quickActionCoordinator.keepsSourcePaletteOnResign(window)
+        { return }
         if quickLook.isVisible {
             quickLook.noteKeyLost()
             return

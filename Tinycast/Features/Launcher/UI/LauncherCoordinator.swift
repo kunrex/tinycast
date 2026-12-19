@@ -69,16 +69,16 @@ final class LauncherCoordinator {
                 AppLauncher.open(app.url)
                 return
             }
-            runCommand(id)
+            runCommand(id, fromLauncher: true)
             return
         }
         if app.kind == .quickAction {
             if let command = CommandCatalog.command(for: app) {
-                runCommand(command)
+                runCommand(command, fromLauncher: true)
                 return
             }
             guard let id = CustomQuickAction.id(fromEntryID: app.id) else { return }
-            core.quickActionCoordinator.run(id: id)
+            core.quickActionCoordinator.run(id: id, fromLauncher: true)
             return
         }
         if app.kind == .customCommand {
@@ -125,16 +125,16 @@ final class LauncherCoordinator {
     }
 
     /// The one funnel a built-in command runs through, from a palette row or its global shortcut.
-    func runCommand(_ id: CommandID) {
+    func runCommand(_ id: CommandID, fromLauncher: Bool = false) {
         switch id {
         case .fixGrammar:
-            core.quickActionCoordinator.run(.fixGrammar)
+            core.quickActionCoordinator.run(.fixGrammar, fromLauncher: fromLauncher)
         case .rewrite:
-            core.quickActionCoordinator.run(.rewrite)
+            core.quickActionCoordinator.run(.rewrite, fromLauncher: fromLauncher)
         case .translate:
-            core.quickActionCoordinator.run(.translate)
+            core.quickActionCoordinator.run(.translate, fromLauncher: fromLauncher)
         case .summarize:
-            core.quickActionCoordinator.run(.summarize)
+            core.quickActionCoordinator.run(.summarize, fromLauncher: fromLauncher)
         case .calculatorHistory:
             paletteCoordinator.togglePalette(mode: .calculatorHistory)
         case .clipboardHistory:

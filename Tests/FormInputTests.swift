@@ -20,6 +20,8 @@ struct FormInputTests {
         testTextArea()
         testTextAreaKeepsItsFloor()
         testCodeFont()
+        testQuickActionSelection()
+        testQuickActionFieldEditor()
         if failures > 0 { exit(1) }
         print("Form inputs passed")
     }
@@ -262,6 +264,81 @@ struct FormInputTests {
                 && input?.isAutomaticTextReplacementEnabled == false
                 && input?.isAutomaticSpellingCorrectionEnabled == false,
             "code textareas do not rewrite shell syntax while typing")
+    }
+
+    static func testQuickActionSelection() {
+        let draft = Draft()
+        draft.text = "Avant 👋 après"
+        let hosting = NSHostingView(rootView: TextAreaFixture(draft: draft))
+        let window = window(content: hosting, height: 120)
+        window.orderFront(nil)
+        defer { window.close() }
+        guard let input = find(FormTextArea.InputView.self, in: hosting) else {
+            expect(false, "Quick Action fixture mounts")
+            return
+        }
+        window.makeFirstResponder(input)
+        let range = (input.string as NSString).range(of: "👋")
+        input.setSelectedRange(range)
+        let selection = QuickActionEditableSelection(window: window)
+        expect(selection?.text == "👋", "native selection uses UTF-16 ranges")
+        expect(selection?.replace(with: "bonjour") == true, "native replacement lands")
+        expect(draft.text == "Avant bonjour après", "Quick Action updates the textarea binding")
+        expect(selection?.replace(with: "again") == false, "a destination cannot be reused")
+        input.undoManager?.undo()
+        expect(draft.text == "Avant 👋 après", "Quick Action replacement is undoable through the binding")
+        input.setSelectedRange(range)
+        let stale = QuickActionEditableSelection(window: window)
+        input.setSelectedRange(NSRange(location: 0, length: 1))
+        expect(stale?.replace(with: "wrong") == false, "a changed selection refuses delivery")
+        input.setSelectedRange(range)
+        let changed = QuickActionEditableSelection(window: window)
+        input.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+        input.setSelectedRange(range)
+        expect(changed?.replace(with: "wrong") == false, "changed source content refuses delivery")
+        input.isEditable = false
+        expect(QuickActionEditableSelection(window: window) == nil, "read-only text is not captured")
+        input.isEditable = true
+        input.setSelectedRange(NSRange(location: 0, length: 0))
+        expect(QuickActionEditableSelection(window: window) == nil, "an empty selection is unavailable")
+        input.setMarkedText("composition", selectedRange: NSRange(location: 0, length: 2),
+                            replacementRange: NSRange(location: 0, length: 0))
+        expect(QuickActionEditableSelection(window: window) == nil, "IME composition is unavailable")
+        input.unmarkText()
+    }
+
+    static func testQuickActionFieldEditor() {
+        let draft = Draft()
+        draft.name = "selected"
+        let hosting = NSHostingView(rootView: SingleLineFixture(draft: draft, moveFocus: { _ in }))
+        let window = window(content: hosting, height: 40)
+        window.orderFront(nil)
+        defer { window.close() }
+        guard let input = find(FormTextInput.InputView.self, in: hosting) else {
+            expect(false, "Quick Action single-line fixture mounts")
+            return
+        }
+        window.makeFirstResponder(input)
+        guard let editor = input.currentEditor() as? NSTextView else {
+            expect(false, "Quick Action single-line field has an editor")
+            return
+        }
+        editor.selectAll(nil)
+        let selection = QuickActionEditableSelection(window: window)
+        expect(selection?.replace(with: "replacement") == true, "field editor replacement lands")
+        expect(draft.name == "replacement", "field editor replacement updates the binding")
+        editor.selectAll(nil)
+        let stale = QuickActionEditableSelection(window: window)
+        let other = NSTextField(string: "replacement")
+        hosting.addSubview(other)
+        window.makeFirstResponder(other)
+        (other.currentEditor() as? NSTextView)?.selectAll(nil)
+        expect(stale?.replace(with: "wrong") == false, "a reused shared editor is not a destination")
+        let secure = NSSecureTextField(string: "secret")
+        hosting.addSubview(secure)
+        window.makeFirstResponder(secure)
+        (secure.currentEditor() as? NSTextView)?.selectAll(nil)
+        expect(QuickActionEditableSelection(window: window) == nil, "secure fields are unavailable")
     }
 
     static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
